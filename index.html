@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blindspot Atlas</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#030405">
+<meta name="description" content="A star map of cognitive biases. Chart your blind spots.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<link rel="stylesheet" href="lib/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<canvas id="sky" aria-label="Three-dimensional network map of cognitive biases"></canvas>
+<div id="grain" aria-hidden="true"></div><div id="vig" aria-hidden="true"></div>
+<div id="labels" aria-hidden="true"><svg id="scope" viewBox="-50 -50 100 100"></svg><div id="legend">Loop: S01 notice &gt; S02 interpret &gt; S03 act &gt; S04 remember<br>Near = related. Centre = robust. Edge = contested.</div><div id="beacon"><span></span></div><div id="ring"></div><div id="reticle"></div></div>
+
+<header id="hud">
+  <div class="row">
+    <h1><span>BL<em>I</em>NDSPOT</span><i>ATLAS</i><small id="sub">// REV 0.14</small></h1>
+    <div id="tools"><button type="button" id="b-pilot">[PILOT]</button><button type="button" id="b-snd" aria-label="Toggle interface sound">[SND+]</button><button type="button" id="b-save">[SAVE]</button></div>
+  </div>
+  <div id="tally">EXPLORED <b id="t-ex">00.0%</b> | CHARTED <b id="t-ch">000</b>/<span id="t-n">201</span> | LOGGED <b id="t-lg">000</b></div>
+  <div id="sectors"></div>
+  <p id="status" aria-live="polite">Drag to rotate. Pinch to zoom. Two fingers to pan. Tap a node.</p>
+</header>
+
+<aside id="panel" aria-label="Readout"></aside>
+
+<nav id="nav" aria-label="Commands">
+  <button type="button" data-nav="map">Map</button>
+  <button type="button" data-nav="signal">Signal</button>
+  <button type="button" data-nav="recall" id="n-recall">Recall</button>
+  <button type="button" data-nav="log">Log</button>
+  <button type="button" data-nav="diagnose">Diagnose</button>
+  <button type="button" data-nav="index">Index</button>
+</nav>
+
+<div id="fail">3D rendering is not available in this browser. Use INDEX to read the codex as a list.</div>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script src="data.js"></script>
+<script src="extras.js"></script>
+<script src="recall.js"></script>
+<script src="recall2.js"></script>
+<script src="recall3.js"></script>
+<script src="build.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
