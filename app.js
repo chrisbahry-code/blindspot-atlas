@@ -483,7 +483,7 @@
       '<div class="acts"><button type="button" class="btn" data-act="load"' + (lockBusy ? ' disabled' : '') + '>[ RESTORE ]</button><button type="button" class="btn" data-act="reset">' + (armed === 'reset' ? '[ PRESS AGAIN ]' : '[ ERASE ALL ]') + '</button></div>' +
       (saveMsg ? '<p class="msg">&gt; ' + esc(saveMsg) + '</p>' : '') +
       '<p class="note">Restoring replaces what is on this device. Older unlocked codes that start with CBX2 still load, with no passphrase.</p>' +
-      '<p class="note">Based on the Cognitive Bias Codex by Buster Benson and John Manoogian III, CC BY-SA 4.0. Revised and extended to 201: duplicates merged, non-biases removed, 49 added. Each bias is checked against two reference lists: the Wikipedia list of cognitive biases and the Dimara et al. 2020 taxonomy. Every bias carries one source and says how it was checked. Evidence ratings are provisional. Build rev 0.21.</p>';
+      '<p class="note">Based on the Cognitive Bias Codex by Buster Benson and John Manoogian III, CC BY-SA 4.0. Revised and extended to 201: duplicates merged, non-biases removed, 49 added. Each bias is checked against two reference lists: the Wikipedia list of cognitive biases and the Dimara et al. 2020 taxonomy. Every bias carries one source and says how it was checked. Evidence ratings are provisional. Build rev 0.22.</p>';
   }
   function pformInit() { if (!pform) pform = pilot ? { n: pilot.n, r: pilot.r, a: pilot.a.slice(), g: pilot.g, x: pilot.x } : { n: '', r: '', a: [], g: 0, x: 0 }; }
   function areaBtn(i) { var on = pform.a.indexOf(i) !== -1; return '<button type="button" class="tg' + (on ? ' on' : '') + '" data-area="' + i + '" aria-pressed="' + on + '">' + (on ? '[x] ' : '[ ] ') + esc(D.situations[i][0]) + '</button>'; }
@@ -596,13 +596,13 @@
       var dt = new Date(), d2 = function (v) { return (v < 10 ? '0' : '') + v; };
       h += '<h2 class="vh">Blindspot Atlas</h2><div class="plate">' +
         '<div class="ttl"><span>BL<em>I</em>NDSPOT</span><i>ATLAS &gt;&gt;</i></div>' +
-        '<div class="sub"><span>An atlas of the errors<br>you cannot see yourself making</span><span>REV 0.21<br>' + d2(dt.getDate()) + '.' + d2(dt.getMonth() + 1) + '.' + dt.getFullYear() + '</span></div>' +
+        '<div class="sub"><span>An atlas of the errors<br>you cannot see yourself making</span><span>REV 0.22<br>' + d2(dt.getDate()) + '.' + d2(dt.getMonth() + 1) + '.' + dt.getFullYear() + '</span></div>' +
         '<div class="hero" aria-hidden="true"><canvas id="w-field"></canvas><canvas id="w-over"></canvas>' +
         '<span class="tag" style="left:0;top:0">(01) Information</span><span class="tag r" style="right:0;top:0">Meaning (02)</span>' +
         '<span class="tag" style="left:0;bottom:0">(03) Speed</span><span class="tag r" style="right:0;bottom:0">Memory (04)</span></div>' +
-        '<div class="cap" style="border-bottom:0"><span>A void in the field</span><b id="w-xy">X 000 Y 000</b></div></div>' +
-        '<p class="lede">Learn one thinking trap a day.</p>' +
-        '<p>Your mind takes shortcuts. Sometimes they steer you wrong, in ways you can learn to spot. Each one has a name. This atlas holds ' + N + ' of them.</p>' +
+        '</div>' +
+        '<p class="lede">Learn one thinking trap\u00a0a\u00a0day.</p>' +
+        '<p>Your mind takes shortcuts. Sometimes they steer you wrong, in ways you can learn to spot. Each one has a name. This atlas holds ' + N + '\u00a0of\u00a0them.</p>' +
         '<div class="acts"><button type="button" class="btn go wide" data-act="w-next">[ START WITH TODAY\'S ]</button><button type="button" class="btn quiet wide" data-act="w-done">[ SKIP TO THE MAP ]</button></div>';
     } else if (wstep === 1) {
       h += '<p class="grp caps" style="color:var(--amb);margin:10px 0 6px">Today\'s thinking trap</p><h2>' + esc(s0.name) + '</h2><p class="def" style="margin-top:14px">' + esc(s0.def) + '</p>' +
@@ -904,7 +904,7 @@
       it('intro', 'INTRO', 'Replay the introduction.') +
       it('snd', 'SOUND', snd ? 'On. Tap to turn off.' : 'Off. Tap to turn on.') +
       it('over', 'START OVER', overArm ? 'Tap again to erase everything on this device.' : 'Erase your progress and replay the introduction.') + '</ul>' +
-      '<p class="note">' + charted.size + ' of ' + N + ' charted. Rank: ' + rankOf(charted.size).toLowerCase() + '. ' + logs.length + ' log entries. Everything stays in this browser. Rev 0.21' + (BUILD.tag ? ' ' + BUILD.tag.toLowerCase() : '') + '.</p>';
+      '<p class="note">' + charted.size + ' of ' + N + ' charted. Rank: ' + rankOf(charted.size).toLowerCase() + '. ' + logs.length + ' log entries. Everything stays in this browser. Rev 0.22' + (BUILD.tag ? ' ' + BUILD.tag.toLowerCase() : '') + '.</p>';
   }
   function navTo(m) {
     if (m === 'map') { close(true); home(); say(at && byId[at] ? 'Your chart so far. You are at ' + pad(at) + ' ' + byId[at].name + '.' : 'Your chart so far. Tap any star to explore it.'); return; }

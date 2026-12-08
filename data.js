@@ -3,7 +3,7 @@
    Row: [id, name, constellation, evidence, definition, countermove, addendum]
    evidence: R robust, M mixed, T thin, C contested. addendum 1 = not on the 2016 codex. */
 window.CBX = {
-  rev: "0.21",
+  rev: "0.22",
   sectors: [
     { id: "A", n: "01", name: "Too Much Information" },
     { id: "B", n: "02", name: "Not Enough Meaning" },

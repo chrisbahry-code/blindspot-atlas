@@ -180,7 +180,9 @@ pre.lv{margin:4px 0 0;font:400 11px/1.55 var(--mono);color:var(--bone);white-spa
 .list button.r.m{white-space:normal;padding:12px 0}
 .list button.r.m span:last-child{text-transform:none;color:var(--dim);font-size:13px;line-height:1.4}
 .lv0 #scope,.lv0 #legend{display:none}
-#panel p.lede{font-family:var(--px);font-size:28px;line-height:1.12;text-transform:uppercase;margin:18px 0 10px;max-width:none}
+#panel p.lede{font-family:var(--px);font-size:28px;line-height:1.12;text-transform:uppercase;margin:18px 0 10px;max-width:none;text-wrap:balance}
+#panel p,#panel li{text-wrap:pretty}
+#panel h2{text-wrap:balance}
 #panel .lede em{font-style:normal;margin:0 -.13em}
 .list button.r:hover *{color:var(--void)}
 .list div.r{display:flex;gap:8px;align-items:baseline;padding:10px 0;font-size:13px;line-height:1.4;color:var(--bone)}
