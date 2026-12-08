@@ -25,12 +25,12 @@
   linkPairs.forEach(function (p) { p[0].links.push(p[1]); p[1].links.push(p[0]); });
 
   /* ---------- progress and log ---------- */
-  var seen = new Set(), charted = new Set(), logs = [], snd = true, pilot = null, pilotCleared = false, world = {}, recall = Object.create(null), welcomed = false;
+  var seen = new Set(), charted = new Set(), logs = [], snd = true, pilot = null, pilotCleared = false, world = {}, recall = Object.create(null), welcomed = false, at = 0;
   var GOALS = ['Make better calls under pressure', 'Lead a team with clearer judgment', 'Understand my own patterns', 'Curiosity'];
   function cleanPilot(p) {
     if (!p || typeof p !== 'object') return null;
     var a = Array.isArray(p.a) ? p.a.map(Number).filter(function (i) { return i >= 0 && i < D.situations.length && i === Math.floor(i); }) : [];
-    return { n: String(p.n || '').slice(0, 40), r: String(p.r || '').slice(0, 200), a: a.filter(function (v, i) { return a.indexOf(v) === i; }), g: (p.g >= 0 && p.g < GOALS.length) ? Math.floor(+p.g) : 0 };
+    return { n: String(p.n || '').slice(0, 40), r: String(p.r || '').slice(0, 200), a: a.filter(function (v, i) { return a.indexOf(v) === i; }), g: (p.g >= 0 && p.g < GOALS.length) ? Math.floor(+p.g) : 0, x: (+p.x === 1 || +p.x === 2) ? +p.x : 0 };
   }
   function pkey(p) { return p ? [p.n, p.r, p.a.slice().sort().join('.'), p.g].join('|') : ''; }
   var SEED = window.CBX_PILOT || null, seedPilot = SEED ? cleanPilot(SEED.profile) : null, WKEY = 'cbx.world.v1';
@@ -41,6 +41,10 @@
     if (SEED && seedPilot && pilot && pkey(pilot) === pkey(seedPilot) && SEED.world && SEED.world[s.id]) return String(SEED.world[s.id]);
     return '';
   }
+  /* the route: the biases behind the decisions this pilot said they make. Plotted on the map, first in line for NEXT. */
+  var WORK_N = 9, EXS = ['A mix', 'Everyday life', 'Work'];
+  function routeMap() { var m = {}; if (pilot) pilot.a.forEach(function (i) { D.situations[i][1].forEach(function (id) { if (byId[id]) (m[id] = m[id] || []).push(D.situations[i][0]); }); }); return m; }
+  function exText(s) { var x = (STANDALONE && pilot) ? pilot.x : 0, set = [RC.scn, RC.scn2 || {}, RC.scn3 || {}][x]; return set[s.id] || RC.scn[s.id] || ''; }
   function pilotLine() { return pilot ? (pilot.r ? 'Role: ' + pilot.r + '. ' : '') + (pilot.a.length ? 'Decisions they face most: ' + pilot.a.map(function (i) { return D.situations[i][0]; }).join('; ') + '. ' : '') + 'Goal: ' + GOALS[pilot.g] + '.' : ''; }
   function adopt(o) {
     if (!o) return;
@@ -53,13 +57,14 @@
     if (typeof o.snd === 'boolean') snd = o.snd;
     if (o.w) welcomed = true;
     if (o.r && typeof o.r === 'object') Object.keys(o.r).forEach(function (k) { var c = o.r[k]; if (byId[k] && Array.isArray(c)) recall[k] = [Math.max(0, Math.min(6, c[0] | 0)), c[1] | 0, c[2] | 0, c[3] | 0]; });
+    if (byId[o.a]) at = +o.a;
     if (o.p === false) { pilot = null; pilotCleared = true; } else if (o.p && typeof o.p === 'object') { pilot = cleanPilot(o.p); pilotCleared = false; }
   }
-  function snapshot() { return { s: Array.from(seen), c: Array.from(charted), l: logs, r: recall, snd: snd, w: welcomed ? 1 : 0, p: pilot || (pilotCleared ? false : null) }; }
+  function snapshot() { return { s: Array.from(seen), c: Array.from(charted), l: logs, r: recall, snd: snd, w: welcomed ? 1 : 0, a: at, p: pilot || (pilotCleared ? false : null) }; }
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) { /* storage unavailable: progress lasts for this visit */ } }
   function logsOf(id) { return logs.filter(function (e) { return e.b === id; }); }
   function loggedSet() { var o = {}; logs.forEach(function (e) { o[e.b] = 1; }); return o; }
-  function exportState() { return { s: Array.from(seen), c: Array.from(charted), l: logs, r: recall, p: pilot || (pilotCleared ? false : null) }; }
+  function exportState() { return { s: Array.from(seen), c: Array.from(charted), l: logs, r: recall, a: at, p: pilot || (pilotCleared ? false : null) }; }
   function encode() {
     var json = JSON.stringify(exportState());
     return 'CBX2-' + btoa(unescape(encodeURIComponent(json)));
@@ -109,6 +114,18 @@
     var d = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2026, 11, 6)) / 864e5);
     return (Math.max(0, d) % N) + 1;
   }
+  /* the survey: every star you take in is charted, and the chart has ranks */
+  var secN = {}; D.sectors.forEach(function (q) { secN[q.id] = q.n; });
+  var RANKS = [[0, 'NEW ARRIVAL'], [1, 'SCOUT'], [5, 'SURVEYOR'], [15, 'NAVIGATOR'], [40, 'CARTOGRAPHER'], [100, 'PATHFINDER'], [201, 'ATLAS KEEPER']];
+  function rankOf(n) { var r = RANKS[0][1]; RANKS.forEach(function (x) { if (n >= Math.min(x[0], N)) r = x[1]; }); return r; }
+  function bearing(s) { return s.pos ? pad(Math.round((Math.atan2(s.pos.z, s.pos.x) * 180 / Math.PI + 360) % 360) % 360) : '---'; }
+  var stampT = null;
+  function chartStamp(s, promoted) {
+    var el = $('stamp'); if (!el) return;
+    el.style.setProperty('--acc', HUE[s.sec]);
+    el.innerHTML = '<b>+ CHARTED</b> ' + pad(s.id) + ' ' + esc(s.name) + '<span>S' + secN[s.sec] + ' // BEARING ' + bearing(s) + ' // ' + pad(charted.size) + ' OF ' + N + ' // ' + (N - charted.size) + ' UNKNOWN</span>' + (promoted ? '<em>NEW RANK: ' + rankOf(charted.size) + '</em>' : '');
+    el.classList.add('show'); clearTimeout(stampT); stampT = setTimeout(function () { el.classList.remove('show'); }, promoted ? 5200 : 3600);
+  }
   function stamp(ts) { var d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1, 2) + '-' + pad(d.getDate(), 2); }
 
   /* ---------- sound: small synthesised cues, no audio files ---------- */
@@ -147,9 +164,9 @@
     var a = ac(); if (!a) return;
     try {
       var t = a.currentTime, mid = t + sec * 0.5, end = t + sec;
-      var out = a.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(1, t + sec * 0.16); out.gain.setValueAtTime(1, t + sec * 0.72); out.gain.exponentialRampToValueAtTime(0.0001, end); out.connect(master);
-      var trem = a.createGain(); trem.gain.value = 0.55; trem.connect(out);
-      var lfo = a.createOscillator(), depth = a.createGain(); lfo.type = 'triangle'; depth.gain.value = 0.45;
+      var out = a.createGain(); out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(0.16, t + sec * 0.3); out.gain.setValueAtTime(0.16, t + sec * 0.6); out.gain.exponentialRampToValueAtTime(0.0001, end); out.connect(master);
+      var trem = a.createGain(); trem.gain.value = 0.8; trem.connect(out);
+      var lfo = a.createOscillator(), depth = a.createGain(); lfo.type = 'sine'; depth.gain.value = 0.15;
       lfo.frequency.setValueAtTime(3.5, t); lfo.frequency.exponentialRampToValueAtTime(14, mid); lfo.frequency.exponentialRampToValueAtTime(4, end);
       lfo.connect(depth); depth.connect(trem.gain); lfo.start(t); lfo.stop(end + 0.05);
       var lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4;
@@ -174,8 +191,8 @@
     log: function () { tone(1320, 0.05, 'sine', 0.14); tone(1760, 0.12, 'sine', 0.12, 0.07); buzz(12); },
     ping: function () { tone(1180, 0.7, 'sine', 0.16); tone(1186, 0.7, 'sine', 0.08, 0.02); },
     error: function () { tone(140, 0.2, 'sawtooth', 0.09); buzz(30); },
-    whoosh: function (sec) { warp(sec); hiss(sec, 0.045, 90, 300); },
-    lock: function () { tone(1568, 0.04, 'square', 0.06); tone(2093, 0.06, 'square', 0.05, 0.05); }
+    whoosh: function (sec) { warp(sec); },
+    lock: function () { tone(1568, 0.04, 'sine', 0.02); }
   };
 
   /* ---------- local matcher: weighted word overlap against names, cue phrases, definitions and the recall scenarios ---------- */
@@ -247,7 +264,7 @@
   function hud() {
     $('t-ch').textContent = pad(charted.size); $('t-n').textContent = N;
     $('t-ex').textContent = (100 * seen.size / N).toFixed(1).padStart(4, '0') + '%';
-    $('sub').textContent = '// REV 0.15' + (BUILD.tag ? ' ' + BUILD.tag : '') + ((pilot && pilot.n) ? ' // PILOT: ' + pilot.n.toUpperCase() : '');
+    $('t-who').textContent = (pilot && pilot.n) ? pilot.n + ' // ' : ''; $('t-rank').textContent = ' // ' + rankOf(charted.size);
     $('t-lg').textContent = pad(logs.length);
     D.sectors.forEach(function (s) {
       var all = stars.filter(function (x) { return x.sec === s.id; });
@@ -256,19 +273,19 @@
       $('sx-n-' + s.id).textContent = pad(c, 2) + '/' + all.length;
     });
     $('b-snd').textContent = snd ? '[SND+]' : '[SND-]';
-    var nd = rdue().length; $('n-recall').textContent = nd ? 'Recall:' + pad(nd, 2) : 'Recall';
+    var nd = rdue().length; $('n-recall').textContent = nd ? 'Practice ' + pad(nd, 2) : 'Practice'; $('t-due').textContent = nd ? ' | ' + pad(nd, 2) + ' TO PRACTISE' : ''; document.body.classList.toggle('lv0', charted.size < 3);
   }
 
   /* ---------- panel ---------- */
   var panel = $('panel'), mode = null, selected = null, sitPick = null, query = '';
   var draft = '', bodyDraft = '', results = null, engine = '', busy = false, pickQ = '', saveMsg = '', bkPass = '', rsPass = '', bkCode = '', loadDraft = '', lockBusy = false, armed = null, pform = null, worldBusy = false, secOpen = { log: false, src: false };
   function setNav(m) {
-    Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-nav') === m)); });
+    Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-nav') === ((m === 'log' || m === 'diagnose' || m === 'index' || m === 'save' || m === 'pilot') ? 'more' : m))); });
   }
   function open(m, html, hue) {
     var keep = (m === mode) ? panel.scrollTop : 0;
     if (mode === 'welcome' && m !== 'welcome' && !welcomed) { welcomed = true; persist(); }
-    mode = m; panel.style.setProperty('--acc', hue || 'var(--amb)'); panel.innerHTML = html; pxFix(panel); panel.classList.add('open'); panel.classList.toggle('tall', m === 'pilot' || m === 'welcome'); panel.scrollTop = keep;
+    mode = m; panel.style.setProperty('--acc', hue || 'var(--amb)'); panel.innerHTML = html; pxFix(panel); panel.classList.add('open'); panel.classList.toggle('tall', m === 'pilot' || m === 'welcome'); panel.classList.toggle('full', m === 'welcome'); panel.scrollTop = keep;
     setNav(m === 'body' ? null : m);
     if (m === 'welcome' && wstep === 0) wHero();
   }
@@ -279,7 +296,7 @@
     if (!quiet) sfx.close();
   }
   function pxFix(root) {
-    var els = root.querySelectorAll('h2, .data b'), i, n, tw, list;
+    var els = root.querySelectorAll('h2, .data b, .lede'), i, n, tw, list;
     for (i = 0; i < els.length; i++) {
       tw = document.createTreeWalker(els[i], NodeFilter.SHOW_TEXT, null); list = [];
       while ((n = tw.nextNode())) if (n.parentNode.nodeName !== 'EM' && /[iI1.,:]/.test(n.nodeValue)) list.push(n);
@@ -303,31 +320,34 @@
 
   function tog(k, label) { return '<button type="button" class="sh tog" data-act="sec" data-sec="' + k + '" aria-expanded="' + !!secOpen[k] + '"><span>' + label + '</span><i></i><b>' + (secOpen[k] ? '[-]' : '[+]') + '</b></button>'; }
   function bodyHTML(s) {
-    var g = groups[s.g], done = g.filter(function (x) { return charted.has(x.id); }).length, is = charted.has(s.id), lg = logsOf(s.id);
-    var pv = (X.prov || {})[s.id] || '';
-    var h = rule('BODY ' + pad(s.id) + ' // S' + secOf[s.sec].n + (s.id === signalId() ? ' // SIGNAL OF THE DAY' : '')) +
+    var g = groups[s.g], done = g.filter(function (x) { return charted.has(x.id); }).length, is = charted.has(s.id), lg = logsOf(s.id), pv = (X.prov || {})[s.id] || '';
+    var h = rule('BIAS ' + pad(s.id) + ' OF ' + N + (s.id === signalId() ? ' // TODAY' : '')) +
       '<h2><span id="b-name">' + esc(s.name) + '</span><b class="cur">_</b></h2>' +
-      '<div class="sub"><span>S' + secOf[s.sec].n + ' ' + esc(secOf[s.sec].name) + '<br>' + esc(D.groups[s.g]) + '</span><span>' + done + '/' + g.length + ' charted<br>' + bar(done, g.length, 8) + '</span></div>' +
-      '<div class="data d4"><span><b' + (s.ev === 'C' ? ' class="warn"' : '') + '>' + EV[s.ev][0] + '</b>Evidence</span><span><b>' + ({ WD: '2/2', W: '1/2', D: '1/2' }[pv] || '0/2') + '</b>Ref lists</span>' +
-      '<span><b>' + (is ? 'LV' + (recall[s.id] ? recall[s.id][0] : 0) : '--') + '</b>Recall</span><span><b>' + pad(lg.length, 2) + '</b>Logged</span></div><div class="tick"></div>' +
-      '<p class="def">' + esc(s.def) + '</p>' + sh('COUNTERMOVE') + '<p>' + esc(s.counter) + '</p>' +
-      '<div class="acts"><button type="button" class="btn ' + (is ? 'on' : 'go') + '" data-act="chart">' + (is ? '[ CHARTED. UNDO ]' : '[ CHART THIS BODY ]') + '</button><button type="button" class="btn" data-act="next">[ NEXT BODY > ]</button></div>';
+      '<p class="def" style="margin-top:14px">' + esc(s.def) + '</p>';
     var wt = worldText(s);
-    if (STANDALONE) h += sh('IN THE WILD') + '<p>' + esc(RC.scn[s.id] || '') + '</p>';
-    else h += sh('IN YOUR WORLD') + (wt ? '<p>' + esc(wt) + '</p>' : (sample && !sampleOff && pilot) ? '<div class="acts" style="margin-top:6px"><button type="button" class="btn wide" data-act="world"' + (worldBusy ? ' disabled' : '') + '>' + (worldBusy ? '[ WRITING... ]' : '[ WRITE AN EXAMPLE FOR ME ]') + '</button></div>' : '<p class="note" style="margin-top:0">' + (pilot ? 'Examples for your world are written by Claude where it is available.' : 'Set a pilot profile to get examples from your own world.') + '</p>');
+    var onRoute = routeMap()[s.id];
+    if (STANDALONE) h += sh('FOR EXAMPLE') + '<p>' + esc(exText(s)) + '</p>';
+    else h += sh('IN YOUR WORLD') + (wt ? '<p>' + esc(wt) + '</p>' : (sample && !sampleOff && pilot) ? '<div class="acts" style="margin-top:6px"><button type="button" class="btn wide" data-act="world"' + (worldBusy ? ' disabled' : '') + '>' + (worldBusy ? '[ WRITING... ]' : '[ WRITE AN EXAMPLE FOR ME ]') + '</button></div>' : '<p class="note" style="margin-top:0">' + (pilot ? 'Examples for your world are written by Claude where it is available.' : 'Add a profile under More to get examples from your own world.') + '</p>');
+    if (onRoute) h += '<div class="sh" style="color:var(--amb)"><span>ON YOUR ROUTE</span><i></i></div><p>You will meet it when: ' + esc(onRoute.join('; ').toLowerCase()) + '.</p>';
+    h += sh('WHAT TO DO') + '<p>' + esc(s.counter) + '</p>' +
+      '<div class="acts"><button type="button" class="btn ' + (is ? 'on' : 'go') + '" data-act="chart">' + (is ? '[ CHARTED. UNDO ]' : '[ GOT IT ]') + '</button><button type="button" class="btn" data-act="next">[ NEXT > ]</button></div>' +
+      '<p class="chd"' + (is ? ' style="color:' + HUE[s.sec] + '"' : '') + '>' + (is ? '+ ON YOUR CHART // S' + secN[s.sec] + ' // BEARING ' + bearing(s) : 'Got it charts this star on your map.') + '</p>';
     if (s.links.length) {
-      h += sh('LINKED BODIES (' + s.links.length + ')') + '<div class="links">' + s.links.map(function (x) {
+      h += sh('RELATED (' + s.links.length + ')') + '<div class="links">' + s.links.map(function (x) {
         return '<button type="button" data-id="' + x.id + '" class="' + (seen.has(x.id) ? '' : 'fog') + '" style="--acc:' + HUE[x.sec] + '">[' + pad(x.id) + '] ' + nameOf(x) + '</button>';
       }).join('') + '</div>';
     }
-    h += tog('log', 'FIELD LOG (' + lg.length + ')');
+    h += tog('log', 'YOUR LOG (' + lg.length + ')');
     if (secOpen.log) h += (lg.length ? lg.slice().sort(function (a, b) { return b.ts - a.ts; }).map(function (e) { return entryHTML(e, false); }).join('') : '<p class="note">No personal example logged yet.</p>') +
       '<textarea class="field" id="log-in" placeholder="When did this happen to you? Log a personal example." aria-label="Personal example of this bias">' + esc(bodyDraft) + '</textarea>' +
       '<div class="acts"><button type="button" class="btn' + (mic ? '' : ' wide') + '" data-act="log-save">[ SAVE ENTRY ]</button>' + micBtn('log-in') + '</div>';
-    var sc = (X.src || {})[s.id], pv = (X.prov || {})[s.id] || '';
-    h += tog('src', 'SOURCE AND EVIDENCE');
-    if (secOpen.src) h += (sc ? '<p class="src">' + esc(sc[0]) + '</p><p class="note" style="margin-top:2px">' + ({ D: 'As cited for this bias in Dimara et al. 2020.', W: 'As cited for this bias on the Wikipedia list.', B: 'Citation checked. Pairing with this bias is ours.', M: 'Cited from memory. Not yet checked against the source.' }[sc[1]] || 'No study to cite.') + '</p>' : '') +
-      '<p class="note">' + (pv === 'WD' ? 'Listed in both reference lists: Wikipedia and Dimara 2020.' : pv === 'W' ? 'Listed in one reference list: Wikipedia.' : pv === 'D' ? 'Listed in one reference list: Dimara 2020.' : 'Listed in neither reference list.') + (s.add ? ' Added to the original codex.' : '') + ' Evidence rating: ' + EV[s.ev][0].toLowerCase() + '.</p>';
+    var sc = (X.src || {})[s.id];
+    h += tog('src', 'DETAILS AND SOURCES');
+    if (secOpen.src) h += '<div class="sub" style="border-top:0"><span>S' + secOf[s.sec].n + ' ' + esc(secOf[s.sec].name) + '<br>' + esc(D.groups[s.g]) + '</span><span>' + done + '/' + g.length + ' charted<br>' + bar(done, g.length, 8) + '</span></div>' +
+      '<div class="data d4"><span><b' + (s.ev === 'C' ? ' class="warn"' : '') + '>' + EV[s.ev][0] + '</b>Evidence</span><span><b>' + ({ WD: '2/2', W: '1/2', D: '1/2' }[pv] || '0/2') + '</b>Ref lists</span>' +
+      '<span><b>' + (is ? 'LV' + (recall[s.id] ? recall[s.id][0] : 0) : '--') + '</b>Practice</span><span><b>' + pad(lg.length, 2) + '</b>Logged</span></div><div class="tick"></div>' +
+      (sc ? '<p class="src">' + esc(sc[0]) + '</p><p class="note" style="margin-top:2px">' + ({ D: 'As cited for this bias in Dimara et al. 2020.', W: 'As cited for this bias on the Wikipedia list.', B: 'Citation checked. Pairing with this bias is ours.', M: 'Cited from memory. Not yet checked against the source.' }[sc[1]] || 'No study to cite.') + '</p>' : '') +
+      '<p class="note">' + (pv === 'WD' ? 'Listed in both reference lists: Wikipedia and Dimara 2020.' : pv === 'W' ? 'Listed in one reference list: Wikipedia.' : pv === 'D' ? 'Listed in one reference list: Dimara 2020.' : 'Listed in neither reference list.') + (s.add ? ' Added to the original codex.' : '') + '</p>';
     return h;
   }
   function scramble(el, text) {
@@ -343,7 +363,9 @@
   }
   function showBody(s, fly) {
     var first = !seen.has(s.id), changed = selected !== s;
-    if (first) { seen.add(s.id); persist(); refresh(); say('Body ' + pad(s.id) + ' identified: ' + s.name); sfx.scan(); }
+    var moved = at !== s.id; at = s.id;   /* the pilot is wherever they last opened a star */
+    if (first) { seen.add(s.id); persist(); refresh(); say(pad(s.id) + ' of ' + N + ': ' + s.name); sfx.scan(); }
+    else if (moved) persist();
     else if (changed) sfx.select();
     if (changed) { bodyDraft = ''; secOpen.log = false; secOpen.src = false; }
     selected = s;
@@ -353,21 +375,23 @@
     if (fly !== false && changed) flyTo(s);
   }
   function nextBody(s) {
-    var pool = groups[s.g].filter(function (x) { return x !== s && !charted.has(x.id); });
+    var rm = routeMap(), pool = stars.filter(function (x) { return x !== s && rm[x.id] && !charted.has(x.id); });
+    if (!pool.length) pool = groups[s.g].filter(function (x) { return x !== s && !charted.has(x.id); });
     if (!pool.length) pool = stars.filter(function (x) { return x !== s && !charted.has(x.id); });
-    if (!pool.length) { say('Every body is charted.'); return; }
+    if (!pool.length) { say('You have learned all of them.'); return; }
     var best = pool[0], bd = Infinity;
     pool.forEach(function (x) { var d = x.pos ? x.pos.distanceToSquared(s.pos) : Math.abs(x.id - s.id); if (d < bd) { bd = d; best = x; } });
     showBody(best);
   }
   function toggleChart(s) {
     var g = groups[s.g];
-    if (charted.has(s.id)) { charted.delete(s.id); say('Body ' + pad(s.id) + ' removed from the chart.'); sfx.unchart(); }
+    if (charted.has(s.id)) { charted.delete(s.id); say(s.name + ' taken off your chart.'); sfx.unchart(); }
     else {
-      charted.add(s.id); burst(s);
-      var done = g.filter(function (x) { return charted.has(x.id); }).length;
+      charted.add(s.id); seen.add(s.id); burst(s);
+      var done = g.filter(function (x) { return charted.has(x.id); }).length, promoted = rankOf(charted.size) !== rankOf(charted.size - 1);
       if (done === g.length) { say('Constellation complete: ' + D.groups[s.g]); sfx.complete(); }
-      else { say('Body ' + pad(s.id) + ' charted. ' + done + '/' + g.length + ' in constellation.'); sfx.chart(); }
+      else { say('Charted. ' + charted.size + ' of ' + N + ' mapped. ' + (N - charted.size) + ' still unknown.'); sfx.chart(); }
+      chartStamp(s, promoted);
     }
     persist(); refresh();
   }
@@ -389,7 +413,7 @@
     var mineA = pilot ? pilot.a : [];
     if (sitPick === null) {
       return rule('DIAGNOSE 1/2') + '<h2>What are you doing right now?</h2><p class="grp">Pick the situation. The map returns the biases most likely in play.</p><ul class="list">' +
-        D.situations.map(function (s, i) { return i; }).sort(function (x, y) { return ((mineA.indexOf(y) !== -1) - (mineA.indexOf(x) !== -1)) || (x - y); }).map(function (i, n) { var s = D.situations[i]; return '<li><button type="button" class="r" data-sit="' + i + '"><span class="no">' + pad(n + 1, 2) + '</span><span>' + esc(s[0]) + '</span><span class="st">' + (mineA.indexOf(i) !== -1 ? '[YOU] ' : '') + s[1].length + ' BODIES</span></button></li>'; }).join('') + '</ul>';
+        D.situations.map(function (s, i) { return i; }).sort(function (x, y) { return ((mineA.indexOf(y) !== -1) - (mineA.indexOf(x) !== -1)) || (x - y); }).map(function (i, n) { var s = D.situations[i]; return '<li><button type="button" class="r" data-sit="' + i + '"><span class="no">' + pad(n + 1, 2) + '</span><span>' + esc(s[0]) + '</span><span class="st">' + (mineA.indexOf(i) !== -1 ? '[YOU] ' : '') + s[1].length + ' BIASES</span></button></li>'; }).join('') + '</ul>';
     }
     var s = D.situations[sitPick];
     return rule('DIAGNOSE 2/2') + '<h2>' + esc(s[0]) + '</h2><p class="grp">Likely in play. Open each one for its countermove.</p><ul class="list">' +
@@ -405,10 +429,10 @@
         out += '<p class="gh" style="--acc:' + HUE[sec.id] + '">S' + sec.n + ' / ' + esc(D.groups[g]) + '</p><ul class="list">' + rows.map(function (s) { return row(s, q.length >= 2); }).join('') + '</ul>';
       });
     });
-    return out || '<p class="note">No body matches that name.</p>';
+    return out || '<p class="note">No bias matches that name.</p>';
   }
   function indexHTML() {
-    return rule('INDEX ' + seen.size + '/' + N) + '<h2>Codex index</h2><p class="grp">Unscanned bodies stay hidden. Type two letters to locate one by name.</p>' +
+    return rule('BROWSE ' + seen.size + '/' + N) + '<h2>All biases</h2><p class="grp">Biases you have not opened yet stay hidden. Type two letters to find one by name.</p>' +
       '<input class="field" id="locate" type="search" autocomplete="off" placeholder="Locate by name" aria-label="Locate a bias by name" value="' + esc(query) + '">' +
       '<div id="index-list">' + indexList() + '</div>';
   }
@@ -418,24 +442,24 @@
     if (!hit.length) return '<p class="note">No bias has that in its name.</p>';
     return hit.map(function (x) {
       return '<div class="match" style="--acc:' + HUE[x.sec] + '"><div class="mh"><span>[' + pad(x.id) + '] ' + esc(x.name) + '</span></div><span class="why">' + esc(x.def) + '</span>' +
-        '<div class="acts"><button type="button" class="btn go" data-logto="' + x.id + '">[ LOG IT HERE ]</button><button type="button" class="btn" data-id="' + x.id + '">[ OPEN BODY ]</button></div></div>';
+        '<div class="acts"><button type="button" class="btn go" data-logto="' + x.id + '">[ LOG IT HERE ]</button><button type="button" class="btn" data-id="' + x.id + '">[ OPEN ]</button></div></div>';
     }).join('');
   }
   function logHTML() {
-    var h = rule('FIELD LOG') + '<h2>Log an experience</h2>' +
-      '<p class="grp">Describe what happened in your own words. The system finds the biases it most likely shows.</p>' +
+    var h = rule('LOG') + '<h2>Log an experience</h2>' +
+      '<p class="grp">Describe something that happened, in your own words. You get a short list of biases it may show.</p>' +
       '<textarea class="field" id="draft" placeholder="Example: we kept funding the project because we had already spent six months on it." aria-label="Describe an experience">' + esc(draft) + '</textarea>' +
       '<div class="acts"><button type="button" class="btn go' + (mic ? '' : ' wide') + '" data-act="match"' + (busy ? ' disabled' : '') + '>' + (busy ? '[ SEARCHING... ]' : '[ SUGGEST A BIAS ]') + '</button>' + micBtn('draft') + '</div>' +
       '<p class="note">' + (sample && !sampleOff ? 'Claude reads the entry and suggests a bias. Without Claude it falls back to word matching.' : 'Suggestions come from word matching on this device. Nothing leaves this browser.') + (mic ? '' : ' To dictate, use the microphone key on your keyboard.') + '</p>';
     if (results) {
-      h += sh('SUGGESTIONS // ENGINE=' + engine);
+      h += sh('SUGGESTIONS');
       if (!results.length) h += '<p class="note">No suggestion. Add more detail, or choose the bias yourself below.</p>';
       else if (engine === 'LOCAL') h += '<p class="note" style="margin-top:0">These are guesses from shared words. In testing the right bias was in the first five about two times in three. Read the definition before you log it.</p>';
       results.forEach(function (m, i) {
         var s = byId[m.id];
         h += '<div class="match" style="--acc:' + HUE[s.sec] + '"><div class="mh"><span>' + (i + 1) + '.</span><span>[' + pad(s.id) + '] ' + esc(s.name) + '</span></div>' +
           '<span class="why">' + esc(m.why || '') + '</span><span class="why">' + esc(s.def) + '</span>' +
-          '<div class="acts"><button type="button" class="btn go" data-logto="' + s.id + '">[ LOG IT HERE ]</button><button type="button" class="btn" data-id="' + s.id + '">[ OPEN BODY ]</button></div></div>';
+          '<div class="acts"><button type="button" class="btn go" data-logto="' + s.id + '">[ LOG IT HERE ]</button><button type="button" class="btn" data-id="' + s.id + '">[ OPEN ]</button></div></div>';
       });
     }
     h += sh('OR CHOOSE IT YOURSELF') + '<input class="field" id="pick" type="search" autocomplete="off" placeholder="Type part of a bias name" aria-label="Find a bias by name" value="' + esc(pickQ) + '"><div id="pick-list">' + pickList() + '</div>';
@@ -443,7 +467,7 @@
     return h;
   }
   function saveHTML() {
-    var h = rule('SAVE') + '<h2>Flight log</h2>' +
+    var h = rule('BACKUP') + '<h2>Backup</h2>' +
       '<p>Progress and log entries live in this browser, on this device. They are not sent anywhere. A browser can clear its storage, so keep a backup.</p>' + sh('ENCRYPTED BACKUP');
     if (subtle) {
       h += '<input class="field" id="bk-pass" type="password" autocomplete="new-password" placeholder="Choose a passphrase. 8 characters or more" aria-label="Passphrase for the backup" value="' + esc(bkPass) + '">' +
@@ -459,22 +483,34 @@
       '<div class="acts"><button type="button" class="btn" data-act="load"' + (lockBusy ? ' disabled' : '') + '>[ RESTORE ]</button><button type="button" class="btn" data-act="reset">' + (armed === 'reset' ? '[ PRESS AGAIN ]' : '[ ERASE ALL ]') + '</button></div>' +
       (saveMsg ? '<p class="msg">&gt; ' + esc(saveMsg) + '</p>' : '') +
       '<p class="note">Restoring replaces what is on this device. Older unlocked codes that start with CBX2 still load, with no passphrase.</p>' +
-      '<p class="note">Based on the Cognitive Bias Codex by Buster Benson and John Manoogian III, CC BY-SA 4.0. Revised and extended to 201: duplicates merged, non-biases removed, 49 added. Each body is checked against two reference lists: the Wikipedia list of cognitive biases and the Dimara et al. 2020 taxonomy. Every body carries one source and says how it was checked. Evidence ratings are provisional. Build rev 0.15.</p>';
+      '<p class="note">Based on the Cognitive Bias Codex by Buster Benson and John Manoogian III, CC BY-SA 4.0. Revised and extended to 201: duplicates merged, non-biases removed, 49 added. Each bias is checked against two reference lists: the Wikipedia list of cognitive biases and the Dimara et al. 2020 taxonomy. Every bias carries one source and says how it was checked. Evidence ratings are provisional. Build rev 0.21.</p>';
   }
+  function pformInit() { if (!pform) pform = pilot ? { n: pilot.n, r: pilot.r, a: pilot.a.slice(), g: pilot.g, x: pilot.x } : { n: '', r: '', a: [], g: 0, x: 0 }; }
+  function areaBtn(i) { var on = pform.a.indexOf(i) !== -1; return '<button type="button" class="tg' + (on ? ' on' : '') + '" data-area="' + i + '" aria-pressed="' + on + '">' + (on ? '[x] ' : '[ ] ') + esc(D.situations[i][0]) + '</button>'; }
+  function areasHTML() {
+    var ix = D.situations.map(function (q, i) { return i; }), cnt = 0, has = {};
+    pform.a.forEach(function (i) { D.situations[i][1].forEach(function (id) { if (!has[id]) { has[id] = 1; cnt++; } }); });
+    return '<p class="grp caps" style="margin:8px 0 2px">At work</p><div class="links">' + ix.slice(0, WORK_N).map(areaBtn).join('') + '</div>' +
+      '<p class="grp caps" style="margin:10px 0 2px">In life</p><div class="links">' + ix.slice(WORK_N).map(areaBtn).join('') + '</div>' +
+      '<p class="note" style="color:' + (cnt ? 'var(--amb)' : 'var(--dim)') + '">' + (cnt ? 'Route: ' + cnt + ' stars plotted in amber on your map.' : 'Pick any that apply. Each one plots a route of stars on your map.') + '</p>';
+  }
+  function exHTML() { return '<div class="links">' + EXS.map(function (g, i) { var on = (pform.x || 0) === i; return '<button type="button" class="tg' + (on ? ' on' : '') + '" data-ex="' + i + '" aria-pressed="' + on + '">' + (on ? '(o) ' : '( ) ') + g + '</button>'; }).join('') + '</div>'; }
   function pilotHTML() {
-    if (!pform) pform = pilot ? { n: pilot.n, r: pilot.r, a: pilot.a.slice(), g: pilot.g } : { n: '', r: '', a: [], g: 0 };
-    return rule('PILOT PROFILE') + '<h2>Identify yourself</h2>' +
-      '<p class="grp">' + (STANDALONE ? 'Two questions. The answers set your callsign and put your situations first in Diagnose. Stored in this browser only.' : 'Four questions. The answers choose your examples and order the diagnosis list. Stored in this browser only.') + '</p>' +
-      sh((STANDALONE ? '1/2' : '1/4') + ' CALLSIGN') + '<input class="field" id="p-n" type="text" autocomplete="off" maxlength="40" placeholder="What should the system call you" aria-label="Your name" value="' + esc(pform.n) + '">' +
+    pformInit();
+    return rule('PROFILE') + '<h2>Your profile</h2>' +
+      '<p class="grp">' + (STANDALONE ? 'Three questions. The answers plot your route on the map, choose your examples and order Diagnose. Stored in this browser only.' : 'Four questions. The answers plot your route on the map, choose your examples and order Diagnose. Stored in this browser only.') + '</p>' +
+      sh((STANDALONE ? '1/3' : '1/4') + ' YOUR NAME') + '<input class="field" id="p-n" type="text" autocomplete="off" maxlength="40" placeholder="What should we call you" aria-label="Your name" value="' + esc(pform.n) + '">' +
       (STANDALONE ? '' : sh('2/4 WHAT YOU DO') + '<input class="field" id="p-r" type="text" autocomplete="off" maxlength="200" placeholder="Role and field, in one line" aria-label="Your role and field" value="' + esc(pform.r) + '">') +
-      sh((STANDALONE ? '2/2' : '3/4') + ' DECISIONS THAT FILL YOUR WEEK') + '<div class="links">' + D.situations.map(function (s, i) { var on = pform.a.indexOf(i) !== -1; return '<button type="button" class="tg' + (on ? ' on' : '') + '" data-area="' + i + '" aria-pressed="' + on + '">' + (on ? '[x] ' : '[ ] ') + esc(s[0]) + '</button>'; }).join('') + '</div>' +
+      sh((STANDALONE ? '2/3' : '3/4') + ' DECISIONS YOU MAKE') + areasHTML() +
+      (STANDALONE ? sh('3/3 EXAMPLES FROM') + exHTML() : '') +
       (STANDALONE ? '' : sh('4/4 WHAT YOU WANT FROM THIS') + '<div class="links">' + GOALS.map(function (g, i) { var on = pform.g === i; return '<button type="button" class="tg' + (on ? ' on' : '') + '" data-goal="' + i + '" aria-pressed="' + on + '">' + (on ? '(o) ' : '( ) ') + esc(g) + '</button>'; }).join('') + '</div>') +
-      '<div class="acts"><button type="button" class="btn go" data-act="pilot-save">[ ' + (pilot ? 'SAVE PROFILE' : 'BEGIN') + ' ]</button><button type="button" class="btn" data-act="' + (pilot ? 'pilot-clear' : 'pilot-skip') + '">[ ' + (pilot ? 'CLEAR PROFILE' : 'SKIP') + ' ]</button><button type="button" class="btn quiet wide" data-act="w-open">[ REPLAY THE BRIEFING ]</button></div>' +
-      '<p class="note">' + (STANDALONE ? 'This build runs in your browser. No account is needed and your entries are not sent anywhere.' : sample && !sampleOff ? 'With a profile, each body can show an example written for your world.' : 'Examples written for your world need Claude, which is not available in this view.') + '</p>';
+      '<div class="acts"><button type="button" class="btn go" data-act="pilot-save">[ ' + (pilot ? 'SAVE PROFILE' : 'BEGIN') + ' ]</button><button type="button" class="btn" data-act="' + (pilot ? 'pilot-clear' : 'pilot-skip') + '">[ ' + (pilot ? 'CLEAR PROFILE' : 'SKIP') + ' ]</button><button type="button" class="btn quiet wide" data-act="w-open">[ REPLAY THE INTRO ]</button></div>' +
+      '<p class="note">' + (STANDALONE ? 'This build runs in your browser. No account is needed and your entries are not sent anywhere.' : sample && !sampleOff ? 'With a profile, each bias can show an example written for your world.' : 'Examples written for your world need Claude, which is not available in this view.') + '</p>';
   }
   function rerender() {
     if (mode === 'pilot') { open('pilot', pilotHTML()); return; }
     if (mode === 'welcome') { open('welcome', welcomeHTML(), AMB); return; }
+    if (mode === 'more') { open('more', moreHTML()); return; }
     if (mode === 'body' && selected) open('body', bodyHTML(selected), HUE[selected.sec]);
     else if (mode === 'log') open('log', logHTML());
     else if (mode === 'recall') ropen();
@@ -549,47 +585,45 @@
     wTimer = setInterval(function () { if (!document.body.contains(f)) { clearInterval(wTimer); wTimer = null; return; } step(); draw(); }, 80);
   }
   function wdone() {
-    welcomed = true; persist(); mode = null; selected = null; panel.classList.remove('open'); panel.innerHTML = ''; setNav(null); recolor(); sfx.chart();
-    if (!pilot && !pilotCleared) { pform = null; open('pilot', pilotHTML()); say('Identify yourself to begin.'); }
-    else say('Briefing complete. Start with SIGNAL: one bias a day.');
+    welcomed = true; persist(); mode = null; selected = null; panel.classList.remove('open'); panel.classList.remove('full'); panel.innerHTML = ''; setNav(null); recolor(); sfx.chart();
+    var s0 = byId[signalId()];
+    if (charted.has(s0.id)) { cue(s0); flyTo(s0); say('First star charted. Tap any other star to explore it.'); }
+    else say('Tap any star to explore it. TODAY has your bias of the day.');
   }
   function welcomeHTML() {
-    var n = 4, h = rule('BRIEFING ' + pad(wstep + 1, 2) + '/' + pad(n, 2)), line = function (k, v, hue) { return '<li><div class="r"><span class="no" style="--acc:' + (hue || 'var(--bone)') + ';min-width:104px">' + k + '</span><span>' + v + '</span></div></li>'; };
+    var s0 = byId[signalId()], h = rule('INTRO ' + pad(wstep + 1, 2) + '/04'), line = function (k, v) { return '<li><div class="r"><span class="no" style="--acc:var(--amb);min-width:30px">' + k + '</span><span>' + v + '</span></div></li>'; };
     if (wstep === 0) {
       var dt = new Date(), d2 = function (v) { return (v < 10 ? '0' : '') + v; };
       h += '<h2 class="vh">Blindspot Atlas</h2><div class="plate">' +
         '<div class="ttl"><span>BL<em>I</em>NDSPOT</span><i>ATLAS &gt;&gt;</i></div>' +
-        '<div class="sub"><span>An atlas of the errors<br>you cannot see yourself making</span><span>REV 0.15<br>' + d2(dt.getDate()) + '.' + d2(dt.getMonth() + 1) + '.' + dt.getFullYear() + '</span></div>' +
+        '<div class="sub"><span>An atlas of the errors<br>you cannot see yourself making</span><span>REV 0.21<br>' + d2(dt.getDate()) + '.' + d2(dt.getMonth() + 1) + '.' + dt.getFullYear() + '</span></div>' +
         '<div class="hero" aria-hidden="true"><canvas id="w-field"></canvas><canvas id="w-over"></canvas>' +
         '<span class="tag" style="left:0;top:0">(01) Information</span><span class="tag r" style="right:0;top:0">Meaning (02)</span>' +
         '<span class="tag" style="left:0;bottom:0">(03) Speed</span><span class="tag r" style="right:0;bottom:0">Memory (04)</span></div>' +
-        '<div class="cap"><span>A void in the field</span><b id="w-xy">X 000 Y 000</b></div>' +
-        '<div class="data"><span><b>' + N + '</b>On file</span><span><b>04</b>Sectors</span><span><b>' + pad(charted.size) + '</b>Charted</span><span><b>' + pad(Math.round(100 * seen.size / N)) + '</b>% explored</span></div><div class="tick"></div>' +
-        '<div class="ready"><span>You ready?</span><button type="button" class="yn y" data-act="w-next" aria-label="Yes, start the briefing">[ Y ]</button><button type="button" class="yn" data-act="w-done" aria-label="No, skip the briefing">[ N ]</button></div>' +
-        '<p class="key">Y = briefing &nbsp; N = straight to the map</p></div>' +
-        '<p>Your mind takes shortcuts. Sometimes they steer you wrong, in predictable ways. Those are cognitive biases: your blind spots.</p>' +
-        '<p style="margin-top:8px">This map holds ' + N + ' of them. Chart them one at a time, until you can catch them in your own decisions.</p>';
+        '<div class="cap" style="border-bottom:0"><span>A void in the field</span><b id="w-xy">X 000 Y 000</b></div></div>' +
+        '<p class="lede">Learn one thinking trap a day.</p>' +
+        '<p>Your mind takes shortcuts. Sometimes they steer you wrong, in ways you can learn to spot. Each one has a name. This atlas holds ' + N + ' of them.</p>' +
+        '<div class="acts"><button type="button" class="btn go wide" data-act="w-next">[ START WITH TODAY\'S ]</button><button type="button" class="btn quiet wide" data-act="w-done">[ SKIP TO THE MAP ]</button></div>';
     } else if (wstep === 1) {
-      h += '<h2>The map</h2><p class="grp">Four sectors. One for each problem the mind is trying to solve.</p><ul class="list">' +
-        D.sectors.map(function (x) { return line('S' + x.n, esc(x.name), HUE[x.id]); }).join('') + '</ul>' +
-        '<p style="margin-top:10px">Each star is one bias. The map starts dark. Tap a star to scan it, and its neighbours begin to show.</p>' +
-        '<pre class="lv"> +    UNIDENTIFIED\n x    IDENTIFIED\n(o)   CHARTED\n[o]   LOGGED</pre><p class="note">Drag to turn. Pinch to zoom. Two fingers to pan.</p>';
+      h += '<p class="grp caps" style="color:var(--amb);margin:10px 0 6px">Today\'s thinking trap</p><h2>' + esc(s0.name) + '</h2><p class="def" style="margin-top:14px">' + esc(s0.def) + '</p>' +
+        sh('FOR EXAMPLE') + '<p>' + esc(exText(s0)) + '</p>' + sh('WHAT TO DO') + '<p>' + esc(s0.counter) + '</p>' +
+        '<div class="acts"><button type="button" class="btn go wide" data-act="w-got">[ GOT IT ]</button></div>' +
+        '<p class="note">That is the whole idea. One name, one example, one move.</p>';
     } else if (wstep === 2) {
-      h += '<h2>Scan. Chart. Recall.</h2><p class="grp">The whole method in three moves</p>' +
-        sh('1 SCAN') + '<p>Tap a star to read its bias: what it is, a countermove, an example, and how solid the evidence is.</p>' +
-        sh('2 CHART') + '<p>When it makes sense to you, chart it. The star lights up and joins your map.</p>' +
-        sh('3 RECALL') + '<p>Later you get a scenario and have to name the bias behind it. What you miss comes back sooner. That is how it sticks.</p>';
+      pformInit();
+      h += '<p class="grp caps" style="color:var(--amb);margin:10px 0 6px">First star charted</p><h2>Who is exploring?</h2>' +
+        '<p class="grp">Tell the atlas what you decide, and it plots a route through the biases that matter most to you. Optional. It stays in this browser.</p>' +
+        sh('YOUR NAME') + '<input class="field" id="p-n" type="text" autocomplete="off" maxlength="40" placeholder="What should we call you" aria-label="Your name" value="' + esc(pform.n) + '">' +
+        sh('DECISIONS YOU MAKE') + areasHTML() +
+        (STANDALONE ? sh('EXAMPLES FROM') + exHTML() : '') +
+        '<div class="acts"><button type="button" class="btn go wide" data-act="w-pilot">[ PLOT MY ROUTE ]</button><button type="button" class="btn quiet wide" data-act="w-skip">[ SKIP FOR NOW ]</button></div>';
     } else {
-      h += '<h2>Instruments</h2><p class="grp">Along the bottom of the screen</p><ul class="list">' +
-        line('(01) SIGNAL', 'One bias a day. Start here.') + line('(02) RECALL', 'Tests what you have charted.') + line('(03) LOG', 'Describe something that happened. It suggests the bias.') +
-        line('(04) DIAGNOSE', 'Say what you are doing. It lists the biases in play.') + line('(05) INDEX', 'The full list, sector by sector.') + '</ul>' +
-        '<p class="note">Your progress stays in this browser. SAVE, top right, makes an encrypted backup. PILOT replays this briefing.</p>';
+      var rc = Object.keys(routeMap()).length;
+      h += '<h2 style="margin-top:8px">' + ((pilot && pilot.n) ? 'Welcome, ' + esc(pilot.n) : 'Your chart is open') + '</h2><p class="grp">' + charted.size + ' charted. ' + (N - charted.size) + ' still unknown. Rank: ' + rankOf(charted.size).toLowerCase() + '.</p><ul class="list">' +
+        line('01', 'Each bias you take in is charted. Its star lights up on your map.') + (rc ? line('02', 'Your route is plotted: ' + rc + ' stars in amber. NEXT follows it.') : '') + line(rc ? '03' : '02', 'TODAY gives you a new one every day.') + line(rc ? '04' : '03', 'PRACTICE brings back what you have charted, so it sticks.') + '</ul>' +
+        '<div class="acts"><button type="button" class="btn go wide" data-act="w-done">[ SEE YOUR MAP ]</button></div>';
     }
-    var acts = '<div class="acts" style="margin-top:6px">' +
-      (wstep < n - 1 ? '<button type="button" class="btn go" data-act="w-next">[ NEXT > ]</button><button type="button" class="btn" data-act="w-done">[ SKIP BRIEFING ]</button>' : '<button type="button" class="btn go wide" data-act="w-done">[ BEGIN ]</button>') +
-      (wstep > 0 ? '<button type="button" class="btn quiet wide" data-act="w-back">[ < BACK ]</button>' : '') + '</div>';
-    if (wstep === 0) return h;
-    return h + '<p class="grp" style="margin:14px 0 0">' + esc(bar(wstep + 1, n, 16)) + '</p>' + acts;
+    return h;
   }
 
   /* ---------- recall: spaced retrieval over charted bodies ---------- */
@@ -632,7 +666,7 @@
       return k === c || lev(k, c) <= Math.max(1, Math.floor(k.length * 0.2)) || (c.length >= 5 && c.length >= k.length * 0.6 && k.indexOf(c) !== -1);
     });
   }
-  function rscn(s, v) { var a = [STANDALONE ? null : RC.scn[s.id], (RC.scn2 || {})[s.id], (RC.scn3 || {})[s.id]].filter(Boolean); if (!a.length) a = [RC.scn[s.id]]; return a[v % a.length]; }
+  function rscn(s, v) { var x = STANDALONE ? (pilot ? pilot.x : 0) : -1, a = [RC.scn, RC.scn2 || {}, RC.scn3 || {}].map(function (set, i) { return i === x ? null : set[s.id]; }).filter(Boolean); if (!a.length) a = [RC.scn[s.id]]; return a[v % a.length]; }   /* practice never reuses the example shown on the bias page */
   function ropen() { open('recall', recallHTML(), rs && rs.cur && rs.cur.res ? HUE[byId[rs.cur.id].sec] : null); }
   function rstart() {
     var t = today(), due = rdue(), early = !due.length, list;
@@ -682,7 +716,7 @@
   }
   function rcardHTML() {
     var cur = rs.cur, s = byId[cur.id];
-    var h = rule('RECALL ' + pad(rs.i + 1, 2) + '/' + pad(rs.q.length, 2) + (cur.retry ? ' // RETRY' : '')) + '<p class="scn">' + esc(rscn(s, cur.v)) + '</p>';
+    var h = rule('PRACTICE ' + pad(rs.i + 1, 2) + '/' + pad(rs.q.length, 2) + (cur.retry ? ' // RETRY' : '')) + '<p class="scn">' + esc(rscn(s, cur.v)) + '</p>';
     if (!cur.res) {
       if (cur.typed) {
         h += sh('NAME IT. NO OPTIONS AT THIS LEVEL') + '<input class="field" id="r-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type the name of the bias" aria-label="Name of the bias" value="' + esc(rtyped) + '">' +
@@ -699,7 +733,7 @@
     if (pk) h += sh('YOU CHOSE') + '<p><b>' + esc(pk.name) + '.</b> ' + esc(pk.def) + '</p>';
     if (!ok && cur.typed && cur.said) h += sh('YOU TYPED') + '<p>' + esc(cur.said) + '</p>';
     h += '<p class="note">' + (ok ? (cur.held ? 'Early practice. Schedule unchanged.' : 'Level ' + cur.lv + '/6. Returns ' + rwhen(cur.due) + '.') : (cur.queued ? 'Back to level 0. It returns at the end of this round.' : 'Still at level 0. It returns in your next round.')) + '</p>' +
-      '<div class="acts"><button type="button" class="btn go" data-act="r-next">[ NEXT > ]</button><button type="button" class="btn" data-id="' + s.id + '">[ OPEN BODY ]</button>' +
+      '<div class="acts"><button type="button" class="btn go" data-act="r-next">[ NEXT > ]</button><button type="button" class="btn" data-id="' + s.id + '">[ OPEN ]</button>' +
       (!ok && cur.typed ? '<button type="button" class="btn wide" data-act="r-over">[ I HAD IT. COUNT IT ]</button>' : '') + '</div>' +
       sh('COUNTERMOVE') + '<p>' + esc(s.counter) + '</p>';
     return h;
@@ -707,19 +741,19 @@
   function recallHTML() {
     var pool = rpool(), due = rdue(), t = today(), h;
     if (rs && rs.done) {
-      h = rule('RECALL COMPLETE') + '<h2>Round complete</h2><p class="grp">' + rs.ok + ' of ' + rs.n + ' named on the first attempt.' + (rs.early ? ' Early practice: hits do not move the schedule.' : '') + '</p><p>' + esc(bar(rs.ok, rs.n, 24)) + '</p>';
+      h = rule('PRACTICE COMPLETE') + '<h2>Round complete</h2><p class="grp">' + rs.ok + ' of ' + rs.n + ' named on the first attempt.' + (rs.early ? ' Early practice: hits do not move the schedule.' : '') + '</p><p>' + esc(bar(rs.ok, rs.n, 24)) + '</p>';
       if (rs.missed.length) h += sh('MISSED. THESE RETURN FIRST') + '<ul class="list">' + rs.missed.map(function (id) { return row(byId[id], true); }).join('') + '</ul>';
-      return h + '<div class="acts">' + (due.length ? '<button type="button" class="btn go" data-act="r-start">[ NEXT ROUND. ' + pad(due.length, 2) + ' DUE ]</button>' : '<button type="button" class="btn go" data-act="r-home">[ RECALL STATUS ]</button>') + '<button type="button" class="btn" data-act="close">[ BACK TO MAP ]</button></div>';
+      return h + '<div class="acts">' + (due.length ? '<button type="button" class="btn go" data-act="r-start">[ NEXT ROUND. ' + pad(due.length, 2) + ' DUE ]</button>' : '<button type="button" class="btn go" data-act="r-home">[ PRACTICE STATUS ]</button>') + '<button type="button" class="btn" data-act="close">[ BACK TO MAP ]</button></div>';
     }
     if (rs && rs.cur) return rcardHTML();
-    h = rule('RECALL') + '<h2>Name the bias</h2><p class="grp">A scenario appears. You name the bias behind it. Misses return sooner. Hits return later.</p>';
-    if (!pool.length) return h + '<p>Recall draws only from bodies you have charted. Chart a few, then come back.</p><div class="acts"><button type="button" class="btn go wide" data-id="' + signalId() + '">[ OPEN THE SIGNAL OF THE DAY ]</button></div>';
+    h = rule('PRACTICE') + '<h2>Name the bias</h2><p class="grp">A scenario appears. You name the bias behind it. Misses return sooner. Hits return later.</p>';
+    if (!pool.length) return h + '<p>Practice uses the biases you have learned. Learn a few first, then come back.</p><div class="acts"><button type="button" class="btn go wide" data-id="' + signalId() + '">[ OPEN TODAY\'S BIAS ]</button></div>';
     var kept = 0, nextDue = Infinity;
     pool.forEach(function (s) { var c = recall[s.id]; if (c && c[0] >= 3) kept++; if (c && c[1] > t && c[1] < nextDue) nextDue = c[1]; });
     h += '<div class="data d3"><span><b>' + pad(due.length, 2) + '</b>Due now</span><span><b>' + pad(pool.length, 2) + '</b>In rotation</span><span><b>' + pad(kept, 2) + '</b>Retained</span></div><div class="tick"></div>' +
       '<div class="acts">' + (due.length ? '<button type="button" class="btn go wide" data-act="r-start">[ START. ' + pad(Math.min(10, due.length), 2) + ' SCENARIOS ]</button>' : '<button type="button" class="btn wide" data-act="r-start">[ PRACTISE EARLY ]</button>') + '</div>';
     if (!due.length) h += '<p class="note">Nothing is due. Next return: ' + rwhen(nextDue - t) + '. In early practice only the misses count.</p>';
-    return h + sh('RETENTION LADDER') + rlevels() + '<p class="note">A hit moves a body up one level and pushes its return further out. A miss sends it back to level 0. Level 3 and above counts as retained. From level 2 the options disappear and you type the name. Scenarios rotate, so you learn the bias and not the card.</p>';
+    return h + sh('RETENTION LADDER') + rlevels() + '<p class="note">A hit moves a bias up one level and pushes its return further out. A miss sends it back to level 0. Level 3 and above counts as retained. From level 2 the options disappear and you type the name. Scenarios rotate, so you learn the bias and not the card.</p>';
   }
 
   /* ---------- panel events ---------- */
@@ -733,7 +767,9 @@
     }
     if (act !== 'reset') armed = null;
     if (t.hasAttribute('data-id')) { showBody(byId[+t.getAttribute('data-id')]); return; }
-    if (t.hasAttribute('data-area') && pform) { var ai = +t.getAttribute('data-area'), ix = pform.a.indexOf(ai); if (ix === -1) pform.a.push(ai); else pform.a.splice(ix, 1); sfx.tick(); open('pilot', pilotHTML()); return; }
+    var pfRe = function () { if (mode === 'welcome') open('welcome', welcomeHTML(), AMB); else open('pilot', pilotHTML()); };
+    if (t.hasAttribute('data-area') && pform) { var ai = +t.getAttribute('data-area'), ix = pform.a.indexOf(ai); if (ix === -1) pform.a.push(ai); else pform.a.splice(ix, 1); sfx.tick(); pfRe(); return; }
+    if (t.hasAttribute('data-ex') && pform) { pform.x = +t.getAttribute('data-ex'); sfx.tick(); pfRe(); return; }
     if (t.hasAttribute('data-goal') && pform) { pform.g = +t.getAttribute('data-goal'); sfx.tick(); open('pilot', pilotHTML()); return; }
     if (t.hasAttribute('data-sit')) { sitPick = +t.getAttribute('data-sit'); open('diagnose', diagnoseHTML()); sfx.tick(); return; }
     if (t.hasAttribute('data-opt')) { if (rs && rs.cur) { var oid = +t.getAttribute('data-opt'); ranswer(oid === rs.cur.id, oid); } return; }
@@ -746,9 +782,20 @@
     else if (act === 'sit-back') { sitPick = null; open('diagnose', diagnoseHTML()); sfx.tick(); }
     else if (act === 'chart' && selected && mode === 'body') { toggleChart(selected); rerender(); }
     else if (act === 'next' && selected) { nextBody(selected); }
+    else if (act === 'go') {
+      var gm = t.getAttribute('data-go');
+      if (gm === 'save') $('b-save').click(); else if (gm === 'pilot') $('b-pilot').click(); else if (gm === 'snd') { $('b-snd').click(); open('more', moreHTML()); }
+      else if (gm === 'over') {
+        if (!overArm) { overArm = true; open('more', moreHTML()); setTimeout(function () { if (overArm) { overArm = false; if (mode === 'more') open('more', moreHTML()); } }, 5000); sfx.error(); }
+        else { overArm = false; seen.clear(); charted.clear(); logs = []; recall = Object.create(null); rs = null; welcomed = false; at = 0; world = {}; persist(); refresh(); home(); wstep = 0; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; say('Everything erased. Starting over.'); }
+      }
+      else if (gm === 'intro') { wstep = 0; pform = null; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; sfx.open(); } else navTo(gm);
+    }
     else if (act === 'sec') { var sk = t.getAttribute('data-sec'); secOpen[sk] = !secOpen[sk]; rerender(); sfx.tick(); }
-    else if (act === 'w-next') { if (wstep === 0) sfx.select(); else sfx.tick(); wstep = Math.min(3, wstep + 1); open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; }
-    else if (act === 'w-back') { wstep = Math.max(0, wstep - 1); open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; sfx.tick(); }
+    else if (act === 'w-next') { sfx.select(); wstep = Math.min(3, wstep + 1); open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; }
+    else if (act === 'w-skip') { sfx.select(); pform = null; wstep = 3; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; }
+    else if (act === 'w-pilot' && pform) { var np = cleanPilot(pform); pform = null; if (np.n || np.a.length || np.x || pilot) { pilot = np; pilotCleared = false; loadWorld(); persist(); refresh(); } sfx.chart(); wstep = 3; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; }
+    else if (act === 'w-got') { var sg = byId[signalId()]; if (!charted.has(sg.id)) toggleChart(sg); wstep = 2; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; }
     else if (act === 'w-done') { wdone(); }
     else if (act === 'w-open') { wstep = 0; pform = null; open('welcome', welcomeHTML(), AMB); panel.scrollTop = 0; sfx.open(); }
     else if (act === 'r-start') { rstart(); }
@@ -765,9 +812,9 @@
       catch (err) { say('Microphone did not start.'); }
     }
     else if (act === 'match') { runMatch(); }
-    else if (act === 'pilot-save' && pform) { pilot = cleanPilot(pform); pilotCleared = false; pform = null; loadWorld(); persist(); hud(); sfx.chart(); close(true); say('Profile set. Welcome' + (pilot.n ? ', ' + pilot.n : '') + '.'); }
-    else if (act === 'pilot-skip') { pilotCleared = true; pform = null; persist(); close(true); say('No profile. Set one any time with PILOT.'); }
-    else if (act === 'pilot-clear') { pilot = null; pilotCleared = true; pform = null; world = {}; saveWorld(); persist(); hud(); sfx.unchart(); open('pilot', pilotHTML()); say('Profile cleared.'); }
+    else if (act === 'pilot-save' && pform) { pilot = cleanPilot(pform); pilotCleared = false; pform = null; loadWorld(); persist(); refresh(); sfx.chart(); close(true); home(); var rc = Object.keys(routeMap()).length; say((pilot.n ? 'Welcome, ' + pilot.n + '. ' : 'Profile set. ') + (rc ? 'Route plotted: ' + rc + ' stars in amber.' : '')); }
+    else if (act === 'pilot-skip') { pilotCleared = true; pform = null; persist(); close(true); say('No profile. Add one any time under More.'); }
+    else if (act === 'pilot-clear') { pilot = null; pilotCleared = true; pform = null; world = {}; saveWorld(); persist(); refresh(); sfx.unchart(); open('pilot', pilotHTML()); say('Profile cleared.'); }
     else if (act === 'world' && selected && sample && pilot && !worldBusy) {
       var ws = selected; worldBusy = true; rerender(); say('Writing an example from your world...');
       var wp = 'Write one concrete scenario in which this cognitive bias would plausibly affect the person described.\n\nBias: ' + ws.name + '. ' + ws.def + '\n\nPerson: ' + pilotLine() + '\n\nRules: second person, present tense, at most 45 words, plain language, no em dashes. It must be a realistic hypothetical, not a claim about real events. Do not invent names of people, clients or companies. Reply with the scenario only.';
@@ -796,7 +843,7 @@
     else if (act === 'load' && !lockBusy) {
       var txt = loadDraft.trim(), put = function (o) {
         seen.clear(); charted.clear(); logs = []; recall = Object.create(null); rs = null; adopt(o); loadWorld(); persist(); refresh();
-        loadDraft = ''; rsPass = ''; saveMsg = 'Restored. ' + charted.size + ' charted, ' + seen.size + ' identified, ' + logs.length + ' log entries.'; sfx.chart(); if (mode === 'save') open('save', saveHTML());
+        loadDraft = ''; rsPass = ''; saveMsg = 'Restored. ' + charted.size + ' charted, ' + seen.size + ' seen, ' + logs.length + ' log entries.'; sfx.chart(); if (mode === 'save') open('save', saveHTML());
       }, fail = function (m) { lockBusy = false; saveMsg = m; sfx.error(); if (mode === 'save') open('save', saveHTML()); };
       if (txt.indexOf('CBX3-') === 0) {
         if (!subtle) { fail('This browser cannot open locked codes.'); return; }
@@ -811,7 +858,7 @@
     }
     else if (act === 'reset') {
       if (armed !== 'reset') { armed = 'reset'; sfx.tick(); open('save', saveHTML()); return; }
-      armed = null; seen.clear(); charted.clear(); logs = []; recall = Object.create(null); rs = null; bkCode = ''; persist(); refresh(); saveMsg = 'Everything erased.'; sfx.unchart(); open('save', saveHTML());
+      armed = null; seen.clear(); charted.clear(); logs = []; recall = Object.create(null); rs = null; at = 0; bkCode = ''; persist(); refresh(); saveMsg = 'Everything erased.'; sfx.unchart(); open('save', saveHTML());
     }
   });
   function rcheck() { var v = rtyped.trim(); if (!v) { say('Type a name, or pass.'); sfx.error(); return; } rs.cur.said = v; ranswer(rmatch(byId[rs.cur.id], v)); }
@@ -845,19 +892,33 @@
         function (err) { if (err && err.code === 'not_granted') sampleOff = true; local(); });
     } else local();
   }
-  $('nav').addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    var m = b.getAttribute('data-nav');
-    if (m === 'map') { close(true); home(); say('Overview. Tap a node to scan it.'); return; }
-    if (m === 'signal') { showBody(byId[signalId()]); say('Signal of the day: ' + byId[signalId()].name + '.'); return; }
+  var overArm = false;
+  function moreHTML() {
+    var it = function (go, k, v) { return '<li><button type="button" class="r m" data-act="go" data-go="' + go + '"><span class="no" style="min-width:86px">' + k + '</span><span>' + v + '</span></button></li>'; };
+    return rule('MORE') + '<h2>More</h2><ul class="list" style="margin-top:6px">' +
+      it('log', 'LOG', 'Describe something that happened. Find the bias behind it.') +
+      it('diagnose', 'DIAGNOSE', 'Say what you are doing. See which biases are likely in play.') +
+      it('index', 'BROWSE', 'All ' + N + ' biases, group by group.') +
+      it('save', 'BACKUP', 'Save your progress, or move it to another device.') +
+      it('pilot', 'PROFILE', 'Your name, your decisions and the route they plot.') +
+      it('intro', 'INTRO', 'Replay the introduction.') +
+      it('snd', 'SOUND', snd ? 'On. Tap to turn off.' : 'Off. Tap to turn on.') +
+      it('over', 'START OVER', overArm ? 'Tap again to erase everything on this device.' : 'Erase your progress and replay the introduction.') + '</ul>' +
+      '<p class="note">' + charted.size + ' of ' + N + ' charted. Rank: ' + rankOf(charted.size).toLowerCase() + '. ' + logs.length + ' log entries. Everything stays in this browser. Rev 0.21' + (BUILD.tag ? ' ' + BUILD.tag.toLowerCase() : '') + '.</p>';
+  }
+  function navTo(m) {
+    if (m === 'map') { close(true); home(); say(at && byId[at] ? 'Your chart so far. You are at ' + pad(at) + ' ' + byId[at].name + '.' : 'Your chart so far. Tap any star to explore it.'); return; }
+    if (m === 'signal') { showBody(byId[signalId()]); say('Today: ' + byId[signalId()].name + '.'); return; }
     if (m === mode) { close(); return; }
     sfx.open(); selected = null;
     if (m === 'log') open('log', logHTML());
+    else if (m === 'more') open('more', moreHTML());
     else if (m === 'recall') { if (rs && rs.cur && rs.cur.res) selected = byId[rs.cur.id]; ropen(); }
     else if (m === 'diagnose') { sitPick = null; open('diagnose', diagnoseHTML()); }
     else if (m === 'index') open('index', indexHTML());
     recolor();
-  });
+  }
+  $('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) navTo(b.getAttribute('data-nav')); });
   $('b-snd').addEventListener('click', function () { snd = !snd; persist(); hud(); if (snd) sfx.open(); say(snd ? 'Sound on.' : 'Sound off.'); });
   $('b-pilot').addEventListener('click', function () { if (mode === 'pilot') { close(); return; } pform = null; selected = null; recolor(); sfx.open(); open('pilot', pilotHTML()); });
   $('b-save').addEventListener('click', function () { if (mode === 'save') { close(); return; } saveMsg = ''; bkPass = ''; rsPass = ''; bkCode = ''; loadDraft = ''; selected = null; recolor(); sfx.open(); open('save', saveHTML()); });
@@ -1387,7 +1448,7 @@
       dustL.set([x, y, z, x, y, z], di * 6); dustE[di * 2] = 0; dustE[di * 2 + 1] = 1;
     }
     var dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dust, 3));
-    var dustMat = new THREE.PointsMaterial({ color: 0x4a5058, size: 1.2, sizeAttenuation: false, transparent: true, opacity: 0.7, fog: false });
+    var dustMat = new THREE.PointsMaterial({ color: 0x4a5058, size: 1, sizeAttenuation: false, transparent: true, opacity: 0.2, fog: false });
     scene.add(new THREE.Points(dustGeo, dustMat));
     var streakGeo = new THREE.BufferGeometry(); streakGeo.setAttribute('position', new THREE.BufferAttribute(dustL, 3)); streakGeo.setAttribute('aEnd', new THREE.BufferAttribute(dustE, 1));
     var streakMat = new THREE.ShaderMaterial({
@@ -1399,11 +1460,11 @@
     var bg = new Float32Array(1400 * 3), br = rng(42);
     for (var bi = 0; bi < 1400; bi++) { var ba = br() * TAU, bz = br() * 2 - 1, bk = Math.sqrt(1 - bz * bz), brr = 2400 + br() * 1200; bg[bi * 3] = bk * Math.cos(ba) * brr; bg[bi * 3 + 1] = bz * brr; bg[bi * 3 + 2] = bk * Math.sin(ba) * brr; }
     var bgGeo = new THREE.BufferGeometry(); bgGeo.setAttribute('position', new THREE.BufferAttribute(bg, 3));
-    var bgMat = new THREE.PointsMaterial({ color: 0x5c6068, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.7, fog: false });
+    var bgMat = new THREE.PointsMaterial({ color: 0x5c6068, size: 1, sizeAttenuation: false, transparent: true, opacity: 0.2, fog: false });
     scene.add(new THREE.Points(bgGeo, bgMat));
 
     /* ---- labels and the bearing ring ---- */
-    var layer = $('labels'), reticle = $('reticle'), beacon = $('beacon'), ring = $('ring'), scope = $('scope');
+    var layer = $('labels'), reticle = $('reticle'), beacon = $('beacon'), hereEl = $('here'), hereCap = hereEl.querySelector('span'), hereKey = '', ring = $('ring'), scope = $('scope');
     var sg = '', nums = '';
     for (var ta = 0; ta < 360; ta += 3) { var big = ta % 30 === 0, mid5 = ta % 15 === 0, r0 = big ? 45.2 : mid5 ? 46.6 : 47.8, ca = Math.cos(ta * Math.PI / 180), sa = Math.sin(ta * Math.PI / 180); sg += 'M' + (ca * 49).toFixed(2) + ' ' + (sa * 49).toFixed(2) + 'L' + (ca * r0).toFixed(2) + ' ' + (sa * r0).toFixed(2); }
     for (var na = 0; na < 360; na += 30) nums += '<text x="0" y="-42.4" transform="rotate(' + na + ')" text-anchor="middle">' + pad(na) + '</text>';
@@ -1456,11 +1517,11 @@
           k = sel ? 0.95 : both ? 0.5 : bs ? 0.24 : 0.04; dash = !sel; w = 0;
         }
         else if (m.kind === 'loop') { k = (m.rank ? 0.1 : 0.22) + 0.35 * tot; dash = m.rank > 0; w = 0; }
-        else if (m.kind === 'burst') { k = 0.1 + 0.45 * tot; dash = true; w = 0; }
-        else if (m.kind === 'ring') { k = m.rank ? 0.1 : 0.17; dash = m.rank > 0; w = 0; }
+        else if (m.kind === 'burst') { k = 0.05 + 0.45 * tot; dash = true; w = 0; }
+        else if (m.kind === 'ring') { k = m.rank ? 0.06 : 0.1; dash = m.rank > 0; w = 0; }
         else if (m.kind === 'tick') { k = 0.2; w = 0; }
-        else if (m.kind === 'amb') { k = m.k; dash = true; w = 0; }
-        if (gh) { r = gh * 0.85; g = gh * 0.95; b = gh * 1.12; } else { r = c[0] * k * (1 - w) + k * w; g = c[1] * k * (1 - w) + k * w; b = c[2] * k * (1 - w) + k * w; }
+        else if (m.kind === 'amb') { k = m.k * 0.4; dash = true; w = 0; }
+        if (gh) { gh *= 0.42; r = gh * 0.85; g = gh * 0.95; b = gh * 1.12; }   /* structure you have not reached yet: a whisper */ else { r = c[0] * k * (1 - w) + k * w; g = c[1] * k * (1 - w) + k * w; b = c[2] * k * (1 - w) + k * w; }
         if (dash) { for (i = 0; i < m.count; i++) { if ((i >> 1) & 1) lc.setXYZ(m.start + i, 0, 0, 0); else lc.setXYZ(m.start + i, r, g, b); } }
         else { for (i = 0; i < m.count; i++) lc.setXYZ(m.start + i, r, g, b); }
       });
@@ -1468,22 +1529,24 @@
       var mc = microGeo.attributes.color;
       microOwn.forEach(function (o, i) {
         var c = RGB[o.sec], k = o.a ? (charted.has(o.a.id) ? 0.7 : seen.has(o.a.id) ? 0.38 : 0) : o.g ? (anyC[o.g] ? 0.5 : any[o.g] ? 0.3 : 0) : (anyC[o.sec] ? 0.5 : any[o.sec] ? 0.3 : 0);
-        if (k) mc.setXYZ(i, c[0] * k * 0.7 + 0.3 * k, c[1] * k * 0.7 + 0.3 * k, c[2] * k * 0.7 + 0.3 * k); else mc.setXYZ(i, 0.09, 0.1, 0.12);
+        if (k) mc.setXYZ(i, c[0] * k * 0.7 + 0.3 * k, c[1] * k * 0.7 + 0.3 * k, c[2] * k * 0.7 + 0.3 * k); else mc.setXYZ(i, 0.035, 0.04, 0.05);
       });
       mc.needsUpdate = true;
     };
     refresh = function () {
       hud();
-      var col = starGeo.attributes.aColor, size = starGeo.attributes.aSize, st = starGeo.attributes.aState, lg = starGeo.attributes.aLog, L = loggedSet(), anyS = {}, cS = {};
+      var col = starGeo.attributes.aColor, size = starGeo.attributes.aSize, st = starGeo.attributes.aState, lg = starGeo.attributes.aLog, L = loggedSet(), anyS = {}, cS = {}, rm = routeMap();
       stars.forEach(function (s, i) {
-        var c = charted.has(s.id), k = seen.has(s.id), h = RGB[s.sec], w = (1 + 0.12 * Math.min(7, s.deg)) * (s.hub ? 1.25 : 1);
+        var c = charted.has(s.id), k = seen.has(s.id), h = RGB[s.sec], w = (1 + 0.12 * Math.min(7, s.deg)) * (s.hub ? 1.25 : 1), today = signalId();
         if (k) anyS[s.sec] = (anyS[s.sec] || 0) + 1; if (c) cS[s.sec] = (cS[s.sec] || 0) + 1;
         if (c) { col.setXYZ(i, h[0] * 0.8 + 0.2, h[1] * 0.8 + 0.2, h[2] * 0.8 + 0.2); size.setX(i, 7.2 * w); st.setX(i, 2); }
         else if (k) { col.setXYZ(i, h[0] * 0.85, h[1] * 0.85, h[2] * 0.85); size.setX(i, 5.6 * w); st.setX(i, 1); }
+        else if (s.id === today) { col.setXYZ(i, 1, 0.71, 0.18); size.setX(i, 6.4 * w); st.setX(i, 0); }
+        else if (rm[s.id]) { col.setXYZ(i, 0.78, 0.55, 0.16); size.setX(i, 5 * w); st.setX(i, 0); }
         else if (hinted(s)) { col.setXYZ(i, 0.62, 0.64, 0.66); size.setX(i, 4.4 * w); st.setX(i, 0); }
-        else { col.setXYZ(i, 0.25, 0.27, 0.3); size.setX(i, 3.4 * w); st.setX(i, 0); }
+        else { col.setXYZ(i, 0.34, 0.36, 0.4); size.setX(i, 3.8 * w); st.setX(i, 0); }
         lg.setX(i, L[s.id] ? 1 : 0);
-        s.el.textContent = '[' + (k ? pad(s.id) : '???') + '] ' + (k ? s.name : 'unidentified');
+        s.el.textContent = (!k && s.id === today) ? '[TODAY] tap to learn' : (k ? '[' + pad(s.id) + '] ' + s.name : rm[s.id] ? '[ROUTE] tap to open' : 'tap to open'); s.rt = !k && !!rm[s.id];
         s.el.className = 'lb' + (c ? ' ch' : k ? '' : ' un');
         if (s.shown) s.el.style.display = 'block';
       });
@@ -1500,7 +1563,7 @@
       D.sectors.forEach(function (s) { gcol.push(tint(RGB[s.id], anyS[s.id] ? 0.1 + 0.12 * anyS[s.id] / secSize[s.id] + 0.3 * (cS[s.id] || 0) / secSize[s.id] : 0)); });
       gc.needsUpdate = true;
       var cc = cloudGeo.attributes.color;
-      for (var ci = 0; ci < cloudOwn.length; ci++) { var q = gcol[cloudOwn[ci]], tw = (cloudOwn[ci] >= NG ? 0.7 : 1) * (0.55 + 0.45 * ((ci * 7919) % 97) / 97); cc.setXYZ(ci, q[0] * tw, q[1] * tw, q[2] * tw); }
+      for (var ci = 0; ci < cloudOwn.length; ci++) { var q = gcol[cloudOwn[ci]], tw = 0.5 * (cloudOwn[ci] >= NG ? 0.7 : 1) * (0.55 + 0.45 * ((ci * 7919) % 97) / 97); cc.setXYZ(ci, q[0] * tw, q[1] * tw, q[2] * tw); }
       cc.needsUpdate = true;
       secLb.forEach(function (o) {
         var all = stars.filter(function (x) { return x.sec === o.id; }), c = all.filter(function (x) { return charted.has(x.id); }).length;
@@ -1511,7 +1574,7 @@
     };
 
     /* ---- camera ---- */
-    function homeDist() { var t = Math.tan(THREE.MathUtils.degToRad(25)); return 152 / (t * Math.min(1, camera.aspect)); }
+    function homeDist() { var t = Math.tan(THREE.MathUtils.degToRad(25)), h = window.innerHeight || 1, free = Math.max(0.5, (h - 2 * Math.max(hudEl.offsetHeight, 50)) / h); return 152 / (t * Math.min(free, camera.aspect)); }   /* the whole map clears the header on a wide screen */
     var offCur = 0;
     function resize() {
       var w = window.innerWidth, h = window.innerHeight, px = Math.min(window.devicePixelRatio || 1, 2);
@@ -1527,19 +1590,19 @@
     camera.position.copy(homeDir).multiplyScalar(homeDist());
     controls.target.set(0, 0, 0);
 
-    var easeIO = function (t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+    var easeIO = function (t) { return t * t * t * (t * (t * 6 - 15) + 10); };   /* smootherstep: zero velocity and zero acceleration at both ends */
     var easeO = function (t) { return 1 - Math.pow(1 - t, 3); };
     function go(toPos, toTarget) {
       controls.autoRotate = false;
       if (reduce) { camera.position.copy(toPos); controls.target.copy(toTarget); anim = null; return; }
-      var d = camera.position.distanceTo(toPos), dur = Math.max(1300, Math.min(3600, 1000 + d * 6.5));
-      var m = mid(camera.position, toPos), out = m.length() > 1 ? m.clone().normalize() : new V(0, 1, 0);
-      anim = { t0: performance.now(), dur: dur, p0: camera.position.clone(), pc: m.add(out.multiplyScalar(d * 0.42)), p1: toPos, q0: controls.target.clone(), q1: toTarget, warp: Math.min(26, 8 + d * 0.07) };
-      sfx.whoosh(dur / 1000);
+      var d = Math.max(camera.position.distanceTo(toPos), controls.target.distanceTo(toTarget)), dur = Math.max(1100, Math.min(2600, 900 + d * 5));
+      anim = { t0: performance.now(), dur: dur, p0: camera.position.clone(), pc: mid(camera.position, toPos), p1: toPos, q0: controls.target.clone(), q1: toTarget, warp: Math.min(7, d * 0.02), far: d > 150 };
+      if (anim.far) sfx.whoosh(dur / 1000);
     }
     flyTo = function (s) {
-      var out = s.pos.clone().normalize(), side = new V().crossVectors(out, new V(0, 1, 0)).normalize();
-      go(s.pos.clone().add(out.multiplyScalar(36)).add(side.multiplyScalar(10)).add(new V(0, 6, 0)), s.pos.clone());
+      /* keep the viewing direction and slide: the camera travels, the sky does not spin */
+      var dir = camera.position.clone().sub(controls.target); if (dir.lengthSq() < 1e-6) dir.set(0, 0.3, 1); dir.normalize();
+      go(s.pos.clone().add(dir.multiplyScalar(40)), s.pos.clone());
     };
     home = function () {
       go(homeDir.clone().multiplyScalar(homeDist()), new V(0, 0, 0));
@@ -1571,7 +1634,7 @@
 
     /* ---- frame ---- */
     var tmp = new V(), prev = camera.position.clone(), vel = new V(), fwd = new V(), last = performance.now(), sig = byId[signalId()];
-    beacon.querySelector('span').textContent = 'SIGNAL//DAY ' + pad(sig.id);
+    beacon.querySelector('span').textContent = '';   /* the star's own [TODAY] label says it; a second caption only collided with it */
     function frame(now) {
       requestAnimationFrame(frame);
       var w = window.innerWidth, h = window.innerHeight, dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1579,9 +1642,9 @@
       if (anim) {
         var t = Math.min(1, (now - anim.t0) / anim.dur), k = easeIO(t), a = (1 - k) * (1 - k), b = 2 * (1 - k) * k, c = k * k;
         camera.position.set(anim.p0.x * a + anim.pc.x * b + anim.p1.x * c, anim.p0.y * a + anim.pc.y * b + anim.p1.y * c, anim.p0.z * a + anim.pc.z * b + anim.p1.z * c);
-        controls.target.lerpVectors(anim.q0, anim.q1, easeO(Math.min(1, t * 1.3)));
+        controls.target.lerpVectors(anim.q0, anim.q1, k);
         fov = 50 + anim.warp * Math.sin(Math.PI * t);
-        if (t >= 1) { anim = null; sfx.lock(); cue(); }
+        if (t >= 1) { if (anim.far) sfx.lock(); anim = null; cue(); }
       }
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * (anim ? 1 : 0.2); camera.updateProjectionMatrix(); }
       controls.update();
@@ -1632,6 +1695,7 @@
       clip(w, h);
       scopeRot.setAttribute('transform', 'rotate(' + (-Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z) * 180 / Math.PI).toFixed(2) + ')');
 
+      var sigNow = signalId();
       for (var j = 0; j < N; j++) {
         var s = stars[j];
         tmp.copy(s.pos).project(camera);
@@ -1639,9 +1703,18 @@
         s.sx = (tmp.x * 0.5 + 0.5) * w; s.sy = (-tmp.y * 0.5 + 0.5) * h;
         s.dist = camera.position.distanceTo(s.pos);
         var k2 = seen.has(s.id);
-        var on = s.vis && (s === selected || s === hover || (charted.has(s.id) && s.dist < 210) || (k2 && s.dist < 110) || (!k2 && s.dist < 60 && hinted(s)));
-        put(s, on, s.sx + 16, s.sy - 7);
+        var on = s.vis && (s === selected || s === hover || (s.id === sigNow && !seen.has(s.id)) || (charted.has(s.id) && s.dist < 210) || (k2 && s.dist < 110) || (s.rt && s.dist < 150) || (!k2 && s.dist < 60 && hinted(s)));
+        s.on = on; s.pri = (s === selected || s === hover) ? 0 : (s.id === sigNow && !k2) ? 1 : charted.has(s.id) ? 2 : k2 ? 3 : 4;
       }
+      /* labels never sit on top of each other: the chosen star first, then the nearest */
+      var lbs = stars.filter(function (x) { return x.on; }).sort(function (x, y) { return x.pri - y.pri || x.dist - y.dist; }), taken = [];
+      for (var j2 = 0; j2 < N; j2++) if (!stars[j2].on) put(stars[j2], false, 0, 0);
+      lbs.forEach(function (x) {
+        var lx = x.sx + 16, ly = x.sy - 7, lw = (x.el.textContent.length * 8.6 + 6) * (x.pri === 0 ? 1.1 : 1), hit = false;
+        for (var q2 = 0; q2 < taken.length; q2++) { var tk = taken[q2]; if (lx < tk[0] + tk[2] + 6 && tk[0] < lx + lw + 6 && Math.abs(ly - tk[1]) < 19) { hit = true; break; } }
+        if (hit && x.pri !== 0) { put(x, false, 0, 0); return; }
+        taken.push([lx, ly, lw]); put(x, true, lx, ly);
+      });
       var showSec = cd > homeDist() * 0.5, boxes = [];
       secLb.forEach(function (o) {
         tmp.copy(o.pos).project(camera);
@@ -1665,9 +1738,15 @@
       } else { reticle.style.display = 'none'; ring.style.display = 'none'; }
       if (!charted.has(sig.id) && sig.vis && sig !== selected) { beacon.style.display = 'block'; beacon.style.left = sig.sx.toFixed(1) + 'px'; beacon.style.top = sig.sy.toFixed(1) + 'px'; }
       else beacon.style.display = 'none';
+      var hs = at ? byId[at] : null;
+      if (hs && hs.vis) {
+        var hk = (pilot && pilot.n ? pilot.n : 'You') + '|' + (hs === selected);
+        if (hk !== hereKey) { hereKey = hk; hereCap.textContent = (pilot && pilot.n ? pilot.n : 'You') + ' // here'; hereEl.classList.toggle('sel', hs === selected); }
+        hereEl.style.display = 'block'; hereEl.style.transform = 'translate3d(' + hs.sx.toFixed(1) + 'px,' + hs.sy.toFixed(1) + 'px,0)';
+      } else hereEl.style.display = 'none';
     }
     requestAnimationFrame(frame);
-    window.__cbx = { stars: stars, show: showBody, rmatch: function (id, t) { return rmatch(byId[id], t); }, rstate: function () { return { rs: rs, recall: recall }; }, rscn: function (id, v) { return rscn(byId[id], v); }, pulses: function () { return pulses; }, audio: function () { return { ac: ac(), master: master }; }, rset: function (o) { recall = o; hud(); }, match: localMatch, forms: FORM, cam: function (p, t) { anim = null; controls.autoRotate = false; camera.position.set(p[0], p[1], p[2]); controls.target.set(t[0], t[1], t[2]); }, grp: grpPos };
+    window.__cbx = { view: function () { var d = controls.target.clone().sub(camera.position), l = d.length(); d.normalize(); return { dir: [d.x, d.y, d.z], dist: l, fov: camera.fov, streak: streakMat.uniforms.uA.value, streakLen: streakMat.uniforms.uStreak.value.length() }; }, stars: stars, show: showBody, rmatch: function (id, t) { return rmatch(byId[id], t); }, rstate: function () { return { rs: rs, recall: recall }; }, rscn: function (id, v) { return rscn(byId[id], v); }, pulses: function () { return pulses; }, audio: function () { return { ac: ac(), master: master }; }, rset: function (o) { recall = o; hud(); }, match: localMatch, forms: FORM, cam: function (p, t) { anim = null; controls.autoRotate = false; camera.position.set(p[0], p[1], p[2]); controls.target.set(t[0], t[1], t[2]); }, grp: grpPos };
     return true;
   }
 
@@ -1681,7 +1760,7 @@
     } catch (e) { /* no grain */ }
   }
   function start(data) {
-    grainTile();
+    if (BUILD.grain) grainTile(); else $('grain').style.display = 'none';
     try { adopt(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { /* no stored progress */ }
     adopt(data);
     if (!pilot && !pilotCleared && seedPilot) pilot = seedPilot;
@@ -1689,10 +1768,9 @@
     try { three = build(); } catch (e) { three = false; if (window.console) console.error(e); }
     if (!three) { $('fail').style.display = 'grid'; statusEl.textContent = '3D unavailable. Use Index.'; }
     refresh();
-    if (!welcomed && !seen.size) { wstep = 0; open('welcome', welcomeHTML(), AMB); statusEl.textContent = 'Signal acquired. Welcome, explorer.'; }
-    else if (!pilot && !pilotCleared) { open('pilot', pilotHTML()); statusEl.textContent = 'Identify yourself to begin.'; }
-    else if (seen.size) statusEl.textContent = (pilot && pilot.n ? 'Welcome back, ' + pilot.n + '. ' : 'Flight log restored. ') + (100 * seen.size / N).toFixed(1) + '% explored.' + (rdue().length ? ' ' + rdue().length + ' due for recall.' : '');
-    else if (pilot && pilot.n) statusEl.textContent = 'Pilot ' + pilot.n + '. Drag, pinch, two fingers to pan. Tap a node.';
+    if (!welcomed && !seen.size) { wstep = 0; open('welcome', welcomeHTML(), AMB); statusEl.textContent = 'Welcome.'; }
+    else if (seen.size) statusEl.textContent = 'Welcome back' + (pilot && pilot.n ? ', ' + pilot.n : '') + '. ' + charted.size + ' charted.' + (rdue().length ? ' ' + rdue().length + ' to practise.' : '');
+    else statusEl.textContent = 'Tap any star to learn it. TODAY has your bias of the day.';
     var hot = window.claude && window.claude.hot;
     if (hot && hot.snapshot) hot.snapshot(snapshot);
   }

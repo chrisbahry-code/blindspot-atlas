@@ -3,7 +3,7 @@
    Row: [id, name, constellation, evidence, definition, countermove, addendum]
    evidence: R robust, M mixed, T thin, C contested. addendum 1 = not on the 2016 codex. */
 window.CBX = {
-  rev: "0.15",
+  rev: "0.21",
   sectors: [
     { id: "A", n: "01", name: "Too Much Information" },
     { id: "B", n: "02", name: "Not Enough Meaning" },
@@ -244,6 +244,12 @@ window.CBX = {
     ["Adopting a new tool or AI system", [22, 23, 111, 132, 75, 20]],
     ["Reading data or feedback", [2, 65, 64, 4, 44, 26]],
     ["Reviewing what happened", [13, 14, 29, 105, 124, 165]],
-    ["Negotiating or pricing", [3, 12, 148, 89, 93, 141]]
+    ["Negotiating or pricing", [3, 12, 148, 89, 93, 141]],
+    ["Spending, saving or investing", [91, 138, 10, 131, 50, 95]],
+    ["Reading the news or social media", [32, 61, 2, 44, 57, 117]],
+    ["Health, habits and risk", [122, 113, 37, 137, 66, 55]],
+    ["Family, friends and relationships", [8, 125, 98, 180, 121, 118]],
+    ["Big life choices", [108, 112, 115, 49, 11, 5]],
+    ["Learning something new", [27, 25, 16, 135, 173, 185]]
   ]
 };
